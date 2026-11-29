@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.15.7
+
+- MyElectricalData 2.15.7 : la courbe de charge non souscrite (ADAM-ERR0191) n'est plus redemandée à chaque synchro, en consommation comme en production. Correctifs de la bêta 2.15.5.1 conservés (429 Enedis, 503 de la passerelle).
+
 ## 2.15.5.1
 
 - Synchro : plus de plantage (« greenlet_spawn has not been called ») après une erreur de la passerelle, et arrêt à la première plage sur un 429 d'Enedis ou un 503 de la passerelle au lieu d'une rafale de requêtes ; nouvel essai à la prochaine synchro (issue amont #229)
