@@ -28,6 +28,19 @@
 
 # Add-ons Home Assistant de Marlboro62
 
+[![MyElectricalData new](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FMarlboro62%2Fhassio-addons%2Fmaster%2Fmyelectricaldata_new%2Fconfig.yaml&query=%24.version&label=MyElectricalData%20new&color=41BDF5)](https://github.com/Marlboro62/hassio-addons/tree/master/myelectricaldata_new)
+[![Bêta](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FMarlboro62%2Fhassio-addons%2Ftest-myelectricaldata-new%2Fmyelectricaldata_new%2Fconfig.yaml&query=%24.version&label=b%C3%AAta&color=orange)](https://github.com/Marlboro62/hassio-addons/tree/test-myelectricaldata-new/myelectricaldata_new)
+[![Add-on Home Assistant](https://img.shields.io/badge/Home%20Assistant-add--on-41BDF5.svg)](https://www.home-assistant.io/addons/)
+[![Architectures](https://img.shields.io/badge/arch-amd64%20%7C%20aarch64-41BDF5.svg)](https://github.com/Marlboro62/hassio-addons/blob/master/myelectricaldata_new/config.yaml)
+[![Licence](https://img.shields.io/github/license/Marlboro62/hassio-addons)](LICENSE)
+
+[![Build stable](https://img.shields.io/github/actions/workflow/status/Marlboro62/hassio-addons/myelectricaldata-new-stable.yml?branch=master&label=build%20stable)](https://github.com/Marlboro62/hassio-addons/actions/workflows/myelectricaldata-new-stable.yml)
+[![Build bêta](https://img.shields.io/github/actions/workflow/status/Marlboro62/hassio-addons/myelectricaldata-new-beta.yml?branch=master&label=build%20b%C3%AAta)](https://github.com/Marlboro62/hassio-addons/actions/workflows/myelectricaldata-new-beta.yml)
+[![Téléchargements amd64](https://img.shields.io/docker/pulls/marlboro62/amd64-myelectricaldata-new?label=pulls%20amd64)](https://hub.docker.com/r/marlboro62/amd64-myelectricaldata-new)
+[![Téléchargements aarch64](https://img.shields.io/docker/pulls/marlboro62/aarch64-myelectricaldata-new?label=pulls%20aarch64)](https://hub.docker.com/r/marlboro62/aarch64-myelectricaldata-new)
+[![Activité des commits](https://img.shields.io/github/commit-activity/y/Marlboro62/hassio-addons)](https://github.com/Marlboro62/hassio-addons/commits/master)
+[![Forum HACF](https://img.shields.io/badge/forum-HACF-green.svg)](https://forum.hacf.fr/t/84567)
+
 Add-ons non officiels, maintenus par Marlboro62.
 
 | Add-on | Description |
