@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.0
+
+- Basé sur MyElectricalData 2.16.0 : [notes de version amont](https://github.com/MyElectricalData/myelectricaldata_new/releases/tag/2.16.0).
+
 ## 2.15.7
 
 - MyElectricalData 2.15.7 : la courbe de charge non souscrite (ADAM-ERR0191) n'est plus redemandée à chaque synchro, en consommation comme en production. Correctifs de la bêta 2.15.5.1 conservés (429 Enedis, 503 de la passerelle).
