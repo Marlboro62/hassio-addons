@@ -30,5 +30,5 @@ configuration:
     name: Mot de passe Grafana
     description: "Active un accès en lecture seule à la base pour Grafana (utilisateur grafana_ro). Renseignez aussi le port 5432 dans la section Réseau. Réseau local uniquement, sans SSL."
 network:
-  8100/tcp: Interface web
+  8100/tcp: Accès direct à l'interface web (sans mot de passe, désactivé par défaut)
   5432/tcp: PostgreSQL pour Grafana (lecture seule, réseau local uniquement)
