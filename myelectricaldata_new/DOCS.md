@@ -17,8 +17,15 @@
 
 ## Interface web
 
-Bouton **Ouvrir l'interface utilisateur web**, ou `http://<ip-de-home-assistant>:8100`.
-La connexion est automatique (utilisateur local). N'exposez pas le port 8100 sur Internet : utilisez un VPN pour un accès distant.
+Bouton **Ouvrir l'interface utilisateur web**, ou la barre latérale de Home Assistant. La connexion est automatique (utilisateur local).
+
+### Accès direct (désactivé par défaut)
+
+L'accès direct par le port 8100 est désactivé par défaut : il n'a **pas de mot de passe**, et l'API qu'il donne renvoie aussi les réglages des exports, dont le **jeton Home Assistant** et le **mot de passe MQTT**. Tout appareil du réseau local pourrait les lire.
+
+- Pour l'activer malgré tout : section **Réseau** de l'add-on, renseignez un port pour `8100/tcp` (par exemple `8100`), puis redémarrez. L'interface répond alors sur `http://<ip-de-home-assistant>:<port>`. Réservez-le à un réseau de confiance, et ne l'exposez jamais sur Internet : utilisez un VPN.
+- Si vous avez déjà enregistré la section **Réseau** (par exemple pour Grafana), Home Assistant conserve vos ports : videz vous-même celui de `8100/tcp`, puis redémarrez.
+- Si le port a été accessible depuis Internet ou à des appareils inconnus, remplacez le jeton Home Assistant et le mot de passe MQTT.
 
 ### Heures creuses saisonnières (bêta)
 

@@ -35,7 +35,7 @@ Si vous ajoutez les deux dépôts, la boutique affiche deux sections : « Add-on
 | --- | --- | --- |
 | Statut | Stable | Expérimental, pour tester les nouveautés |
 | Matériel | PC (amd64) et Raspberry Pi 4 ou 5 | PC (amd64) et Raspberry Pi 4 ou 5 (aarch64, HAOS 64 bits, 2 Go de RAM minimum) |
-| Interface web | port 8100 | port 8101 |
+| Interface web | port 8100 | Ingress (accès direct désactivé par défaut) |
 | Données | base propre à l'add-on | base séparée |
 
 Les deux peuvent être installés côte à côte, mais **évitez de les faire tourner en même temps en continu** : ils utilisent le même compte et se partagent le quota journalier de la passerelle. Pour la plupart des utilisateurs, la version stable suffit.
