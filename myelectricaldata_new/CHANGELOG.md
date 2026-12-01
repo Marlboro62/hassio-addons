@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.1
+
+- MyElectricalData 2.16.1 : l'option tarifaire de l'offre choisie est désormais gérée en amont, sans faux avertissement « export en BASE ». Correctifs de l'add-on adaptés et conservés (heures creuses saisonnières, 429 Enedis, 503 de la passerelle).
+
 ## 2.16.0
 
 - Basé sur MyElectricalData 2.16.0 : [notes de version amont](https://github.com/MyElectricalData/myelectricaldata_new/releases/tag/2.16.0).
