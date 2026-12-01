@@ -57,15 +57,7 @@ index bdfe4c3..a6c3fa3 100644
  )
  
  logger = logging.getLogger(__name__)
-@@ -148,6 +149,7 @@ class BaseExporter(ABC):
-         profile = tariff_profile(pricing_option)
- 
-         selected_offer_id = getattr(pdl_data, "selected_offer_id", None) if pdl_data else None
-+        offer = None
-         if selected_offer_id:
-             result = await db.execute(
-                 select(EnergyOffer.offer_type, EnergyOffer.name, EnergyOffer.hc_schedules).where(
-@@ -168,6 +170,12 @@ class BaseExporter(ABC):
+@@ -176,6 +177,12 @@ class BaseExporter(ABC):
          if profile.family == "TEMPO" and not offpeak_ranges:
              offpeak_ranges = list(DEFAULT_OFFPEAK_RANGES)
  
