@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.1.1
+
+- Sécurité : l'accès direct à l'interface (port 8100, ou 8101 sur la bêta) est désactivé par défaut, car il donnait sans mot de passe les réglages des exports, dont le jeton Home Assistant et le mot de passe MQTT. L'interface reste accessible par la barre latérale. Si vous avez déjà enregistré la section Réseau (par exemple pour Grafana), videz vous-même le port de l'interface : Home Assistant conserve l'ancien réglage. Voir la documentation, « Accès direct ».
+
 ## 2.16.1
 
 - MyElectricalData 2.16.1 : l'option tarifaire de l'offre choisie est désormais gérée en amont, sans faux avertissement « export en BASE ». Correctifs de l'add-on adaptés et conservés (heures creuses saisonnières, 429 Enedis, 503 de la passerelle).
