@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.1
+
+- MyElectricalData 2.17.1 : coûts Tempo jour par jour dans la carte Linky et coût moyen mensuel calculé sur les jours couverts, désormais dans la version officielle. Correctifs de la bêta conservés.
+
 ## 2.17.0
 
 - MyElectricalData 2.17.0 : quota Enedis horaire géré par la passerelle, arrêt au premier refus et reprise à l'heure annoncée. Correctifs de la bêta conservés, adaptés à cette version.
