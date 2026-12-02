@@ -1,0 +1,232 @@
+diff --git a/apps/api/src/services/exporters/home_assistant.py b/apps/api/src/services/exporters/home_assistant.py
+index 401002c..4bac341 100644
+--- a/apps/api/src/services/exporters/home_assistant.py
++++ b/apps/api/src/services/exporters/home_assistant.py
+@@ -669,27 +669,29 @@ class HomeAssistantExporter(BaseExporter):
+                 # Per-PDL exports (content-card-linky compatible)
+                 for pdl in usage_point_ids:
+                     try:
+-                        # Sensor principal compatible content-card-linky (consommation)
+-                        count = await self._export_linky_card_stats(
+-                            client, stats, db, pdl, "consumption"
+-                        )
+-                        results["consumption"] += count
+-                        results["linky_card"] += count
++                        # PDL de production seule : aucun capteur de consommation (issue amont #234)
++                        if await self._pdl_has_consumption(db, pdl):
++                            # Sensor principal compatible content-card-linky (consommation)
++                            count = await self._export_linky_card_stats(
++                                client, stats, db, pdl, "consumption"
++                            )
++                            results["consumption"] += count
++                            results["linky_card"] += count
+ 
+-                        # Statistiques de consommation agrégées (7j, 14j, 30j)
+-                        count_c_stats = await self._export_consumption_stats(client, stats, pdl, include_main=False)
+-                        results["consumption"] += count_c_stats
++                            # Statistiques de consommation agrégées (7j, 14j, 30j)
++                            count_c_stats = await self._export_consumption_stats(client, stats, pdl, include_main=False)
++                            results["consumption"] += count_c_stats
+ 
+-                        # Capteurs HP/HC (contrats à heures creuses)
+-                        results["consumption"] += await self._export_hp_hc_sensors(client, db, pdl)
++                            # Capteurs HP/HC (contrats à heures creuses)
++                            results["consumption"] += await self._export_hp_hc_sensors(client, db, pdl)
+ 
+-                        # Puissance maximale
+-                        count_mp = await self._export_max_power_sensor(client, stats, db, pdl)
+-                        results["max_power"] = results.get("max_power", 0) + count_mp
++                            # Puissance maximale
++                            count_mp = await self._export_max_power_sensor(client, stats, db, pdl)
++                            results["max_power"] = results.get("max_power", 0) + count_mp
+ 
+-                        # Coûts
+-                        count_cost = await self._export_cost_sensors(client, stats, db, pdl)
+-                        results["cost"] = results.get("cost", 0) + count_cost
++                            # Coûts
++                            count_cost = await self._export_cost_sensors(client, stats, db, pdl)
++                            results["cost"] = results.get("cost", 0) + count_cost
+ 
+                         # Sensor production (si applicable)
+                         count = await self._export_linky_card_stats(
+@@ -860,23 +862,26 @@ class HomeAssistantExporter(BaseExporter):
+                 # Par PDL
+                 for pdl in usage_point_ids:
+                     try:
+-                        count_c = await self._export_linky_card_stats(client, stats, db, pdl, "consumption")
+-                        results["consumption"] += count_c
+-                        results["linky_card"] += count_c
++                        count_c = count_mp = count_cost = 0
++                        # PDL de production seule : aucun capteur de consommation (issue amont #234)
++                        if await self._pdl_has_consumption(db, pdl):
++                            count_c = await self._export_linky_card_stats(client, stats, db, pdl, "consumption")
++                            results["consumption"] += count_c
++                            results["linky_card"] += count_c
+ 
+-                        count_c_stats = await self._export_consumption_stats(client, stats, pdl, include_main=False)
+-                        results["consumption"] += count_c_stats
+-                        count_c += count_c_stats
++                            count_c_stats = await self._export_consumption_stats(client, stats, pdl, include_main=False)
++                            results["consumption"] += count_c_stats
++                            count_c += count_c_stats
+ 
+-                        count_hp_hc = await self._export_hp_hc_sensors(client, db, pdl)
+-                        results["consumption"] += count_hp_hc
+-                        count_c += count_hp_hc
++                            count_hp_hc = await self._export_hp_hc_sensors(client, db, pdl)
++                            results["consumption"] += count_hp_hc
++                            count_c += count_hp_hc
+ 
+-                        count_mp = await self._export_max_power_sensor(client, stats, db, pdl)
+-                        results["max_power"] = results.get("max_power", 0) + count_mp
++                            count_mp = await self._export_max_power_sensor(client, stats, db, pdl)
++                            results["max_power"] = results.get("max_power", 0) + count_mp
+ 
+-                        count_cost = await self._export_cost_sensors(client, stats, db, pdl)
+-                        results["cost"] = results.get("cost", 0) + count_cost
++                            count_cost = await self._export_cost_sensors(client, stats, db, pdl)
++                            results["cost"] = results.get("cost", 0) + count_cost
+ 
+                         count_p = await self._export_linky_card_stats(client, stats, db, pdl, "production")
+                         results["production"] += count_p
+@@ -2293,6 +2298,22 @@ class HomeAssistantExporter(BaseExporter):
+     # TEMPO EXPORT (Old MyElectricalData format)
+     # =========================================================================
+ 
++    @staticmethod
++    async def _pdl_has_consumption(db: AsyncSession, pdl: str) -> bool:
++        """Capteurs de consommation à publier pour ce PDL ? Non seulement s'il est marqué sans consommation
++
++        Un PDL de production seule (revente totale) n'a aucune donnée de consommation : la synchro ne la
++        demande pas, et l'export publiait des capteurs de consommation à 0 (issue amont #234). Un PDL
++        inconnu ou sans indication reste exporté comme avant.
++        """
++        from ...models.pdl import PDL
++
++        result = await db.execute(select(PDL.has_consumption).where(PDL.usage_point_id == pdl))
++        if result.scalar_one_or_none() is False:
++            logger.debug(f"[HA-MQTT] PDL {pdl} sans consommation : capteurs de consommation non publiés")
++            return False
++        return True
++
+     def _group_enabled(self, option: str) -> bool:
+         """Groupe de capteurs facultatif exporté ? (option absente = oui, comme avant l'issue #209)"""
+         return bool(self.config.get(option, True))
+diff --git a/apps/api/tests/unit/test_exporter_ha_production_seule.py b/apps/api/tests/unit/test_exporter_ha_production_seule.py
+new file mode 100644
+index 0000000..eeeddd8
+--- /dev/null
++++ b/apps/api/tests/unit/test_exporter_ha_production_seule.py
+@@ -0,0 +1,112 @@
++"""Issue amont #234 : export Home Assistant d'un PDL de production seule
++
++Un PDL marqué sans consommation (has_consumption=False, revente totale) n'a aucune donnée de consommation :
++l'export ne publie pour lui ni la carte Linky de consommation, ni les statistiques, HP/HC, puissance
++maximale et coûts, qui sortaient à 0. Les capteurs de production restent publiés, et un PDL avec
++consommation est exporté comme avant.
++"""
++
++from collections.abc import AsyncIterator
++from typing import Any, Self
++from unittest.mock import AsyncMock
++
++import pytest
++from sqlalchemy import select
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
++
++import src.models  # noqa: F401  (enregistre tous les modèles)
++from src.models.base import Base
++from src.models.pdl import PDL
++from src.models.user import User
++from src.services.exporters.home_assistant import HomeAssistantExporter
++
++PRM = "99999999999993"
++CONSUMPTION = (
++    "_export_consumption_stats",
++    "_export_hp_hc_sensors",
++    "_export_max_power_sensor",
++    "_export_cost_sensors",
++)
++
++
++@pytest.fixture
++async def db() -> AsyncIterator[AsyncSession]:
++    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
++        user = User(email="client@example.org", hashed_password="x", client_id="cid", client_secret="x")
++        session.add(user)
++        await session.flush()
++        session.add(PDL(usage_point_id=PRM, user_id=user.id, has_consumption=False, has_production=True))
++        await session.commit()
++        yield session
++    await engine.dispose()
++
++
++class FakeClient:
++    def __init__(self) -> None:
++        self.publish = AsyncMock()
++
++    async def __aenter__(self) -> Self:
++        return self
++
++    async def __aexit__(self, *args: object) -> None:
++        return None
++
++
++def make_exporter() -> HomeAssistantExporter:
++    exporter = HomeAssistantExporter.__new__(HomeAssistantExporter)
++    exporter.config = {"mqtt_enabled": True, "energy_enabled": False}
++    exporter.prefix = "myelectricaldata"
++    exporter.discovery_prefix = "homeassistant"
++    exporter.entity_language = "fr"
++    exporter._get_mqtt_client = AsyncMock(return_value=FakeClient())  # type: ignore[method-assign]
++    for name in ("_export_tempo_groups", "_export_zen_flex_group", "_export_ecowatt", "_export_production_stats"):
++        setattr(exporter, name, AsyncMock(return_value=0))
++    for name in CONSUMPTION:
++        setattr(exporter, name, AsyncMock(return_value=1))
++    exporter._export_linky_card_stats = AsyncMock(return_value=1)  # type: ignore[method-assign]
++    return exporter
++
++
++def card_directions(exporter: HomeAssistantExporter) -> list[str]:
++    return [call.args[4] for call in exporter._export_linky_card_stats.await_args_list]  # type: ignore[attr-defined]
++
++
++async def run(exporter: HomeAssistantExporter, db: AsyncSession, with_progress: bool) -> dict[str, Any]:
++    if with_progress:
++        return await exporter.run_full_export_with_progress(db, [PRM], AsyncMock())
++    return await exporter.run_full_export(db, [PRM])
++
++
++@pytest.mark.parametrize("with_progress", [False, True])
++async def test_pdl_de_production_seule_sans_capteurs_de_consommation(db: AsyncSession, with_progress: bool) -> None:
++    exporter = make_exporter()
++
++    results = await run(exporter, db, with_progress)
++
++    for name in CONSUMPTION:
++        assert getattr(exporter, name).await_count == 0, name
++    assert card_directions(exporter) == ["production"]
++    assert results["consumption"] == results["max_power"] == results["cost"] == 0
++    assert results["errors"] == []
++
++
++@pytest.mark.parametrize("with_progress", [False, True])
++async def test_pdl_avec_consommation_exporte_comme_avant(db: AsyncSession, with_progress: bool) -> None:
++    pdl = (await db.execute(select(PDL).where(PDL.usage_point_id == PRM))).scalar_one()
++    pdl.has_consumption = True
++    await db.commit()
++    exporter = make_exporter()
++
++    results = await run(exporter, db, with_progress)
++
++    for name in CONSUMPTION:
++        assert getattr(exporter, name).await_count == 1, name
++    assert card_directions(exporter) == ["consumption", "production"]
++    assert results["consumption"] > 0
++
++
++async def test_pdl_inconnu_reste_exporte(db: AsyncSession) -> None:
++    assert await HomeAssistantExporter._pdl_has_consumption(db, "00000000000000") is True
