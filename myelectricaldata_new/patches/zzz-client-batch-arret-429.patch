@@ -1,0 +1,431 @@
+diff --git a/apps/api/src/routers/enedis_client.py b/apps/api/src/routers/enedis_client.py
+index eb83a72..92340c1 100644
+--- a/apps/api/src/routers/enedis_client.py
++++ b/apps/api/src/routers/enedis_client.py
+@@ -13,6 +13,9 @@ the frontend can use the same API calls in both modes.
+ 
+ import logging
+ from datetime import date, datetime, timedelta
++from typing import Any
++
++import httpx
+ 
+ from fastapi import APIRouter, Depends, Path, Query
+ from sqlalchemy import select
+@@ -30,7 +33,7 @@ from ..services.local_data import (
+     format_detail_response,
+     parse_max_power_points,
+ )
+-from ..services.sync import MAX_DAILY_DAYS, MAX_DETAILED_DAYS, get_activation_date
++from ..services.sync import MAX_DAILY_DAYS, MAX_DETAILED_DAYS, _is_enedis_throttled, get_activation_date
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -55,6 +58,34 @@ def _backoff_chunk(key: str, chunk_end: date) -> None:
+         _detail_chunk_backoff[key] = datetime.now() + DETAIL_CHUNK_BACKOFF
+ 
+ 
++def _gateway_stop_reason(response: Any = None, error: Exception | None = None) -> str | None:
++    """Raison d'arrêter la récupération par semaine (issue amont #235), ou None
++
++    Un 429 d'Enedis relayé par la passerelle ou une passerelle en 5xx refuserait aussi les semaines
++    suivantes : les demander prolonge le bridage, et ces semaines ne sont pas vides (pas de mise en attente).
++    """
++    if response is not None and _is_enedis_throttled(response):
++        return "Enedis limite le débit (HTTP 429) : données partielles, réessayez plus tard"
++    if isinstance(error, httpx.HTTPStatusError) and error.response.status_code >= 500:
++        return (
++            f"Passerelle MyElectricalData indisponible (HTTP {error.response.status_code}) : "
++            "données partielles, réessayez plus tard"
++        )
++    return None
++
++
++def _batch_response(
++    data: dict[str, Any], received: int, stop_reason: str | None, usage_point_id: str
++) -> APIResponse:
++    """Réponse d'un batch détaillé : complète, partielle (PARTIAL_DATA, avec les points) ou en erreur"""
++    if stop_reason is None:
++        return APIResponse(success=True, data=data)
++    logger.warning(f"[{usage_point_id}] Batch détaillé arrêté : {stop_reason}")
++    if received:
++        return APIResponse(success=True, data=data, error=ErrorDetail(code="PARTIAL_DATA", message=stop_reason))
++    return APIResponse(success=False, error=ErrorDetail(code="ENEDIS_ERROR", message=stop_reason))
++
++
+ def _within_gateway_window(ranges: list[tuple[date, date]], max_days: int) -> list[tuple[date, date]]:
+     """Plages manquantes coupées à la fenêtre que la passerelle sert (fin exclue).
+ 
+@@ -806,6 +837,7 @@ async def get_consumption_detail_batch(
+     try:
+         local_service = LocalDataService(db)
+         all_readings: list[dict] = []
++        stop_reason: str | None = None
+ 
+         if use_cache:
+             # Récupérer les données locales et les plages manquantes
+@@ -830,7 +862,7 @@ async def get_consumption_detail_batch(
+             adapter = get_med_adapter()
+             for range_start, range_end in missing_ranges:
+                 current_start = range_start
+-                while current_start < range_end:
++                while current_start < range_end and stop_reason is None:
+                     chunk_end = min(current_start + timedelta(days=7), range_end)
+                     backoff_key = f"consumption:{usage_point_id}:{current_start}:{chunk_end}"
+                     if _chunk_in_backoff(backoff_key):
+@@ -842,16 +874,24 @@ async def get_consumption_detail_batch(
+                             current_start.isoformat(),
+                             chunk_end.isoformat(),
+                         )
++                        stop_reason = _gateway_stop_reason(response=response)
++                        if stop_reason:
++                            break
+                         gateway_readings = extract_readings_from_response(response)
+                         if not gateway_readings:
+                             _backoff_chunk(backoff_key, chunk_end)
+                         all_readings.extend(gateway_readings)
+                     except Exception as chunk_error:
++                        stop_reason = _gateway_stop_reason(error=chunk_error)
++                        if stop_reason:
++                            break
+                         _backoff_chunk(backoff_key, chunk_end)
+                         logger.warning(
+                             f"[{usage_point_id}] Chunk {current_start} - {chunk_end} échoué: {chunk_error}"
+                         )
+                     current_start = chunk_end
++                if stop_reason:
++                    break
+ 
+             logger.info(
+                 f"[{usage_point_id}] Batch detail consumption: {len(local_data)} local + "
+@@ -871,9 +911,15 @@ async def get_consumption_detail_batch(
+                         chunk_end.isoformat(),
+                         use_cache=False,
+                     )
++                    stop_reason = _gateway_stop_reason(response=response)
++                    if stop_reason:
++                        break
+                     gateway_readings = extract_readings_from_response(response)
+                     all_readings.extend(gateway_readings)
+                 except Exception as chunk_error:
++                    stop_reason = _gateway_stop_reason(error=chunk_error)
++                    if stop_reason:
++                        break
+                     logger.warning(
+                         f"[{usage_point_id}] Chunk {current_start} - {chunk_end} échoué: {chunk_error}"
+                     )
+@@ -882,9 +928,11 @@ async def get_consumption_detail_batch(
+         # Trier par date
+         all_readings.sort(key=lambda x: x.get("d", ""))
+ 
+-        return APIResponse(
+-            success=True,
+-            data=format_detail_response(usage_point_id, start, end, all_readings, from_cache=False),
++        return _batch_response(
++            format_detail_response(usage_point_id, start, end, all_readings, from_cache=False),
++            len(all_readings),
++            stop_reason,
++            usage_point_id,
+         )
+ 
+     except Exception as e:
+@@ -931,6 +979,7 @@ async def get_production_detail_batch(
+     try:
+         local_service = LocalDataService(db)
+         all_readings: list[dict] = []
++        stop_reason: str | None = None
+ 
+         if use_cache:
+             # Récupérer les données locales et les plages manquantes
+@@ -955,7 +1004,7 @@ async def get_production_detail_batch(
+             adapter = get_med_adapter()
+             for range_start, range_end in missing_ranges:
+                 current_start = range_start
+-                while current_start < range_end:
++                while current_start < range_end and stop_reason is None:
+                     chunk_end = min(current_start + timedelta(days=7), range_end)
+                     backoff_key = f"production:{usage_point_id}:{current_start}:{chunk_end}"
+                     if _chunk_in_backoff(backoff_key):
+@@ -967,16 +1016,24 @@ async def get_production_detail_batch(
+                             current_start.isoformat(),
+                             chunk_end.isoformat(),
+                         )
++                        stop_reason = _gateway_stop_reason(response=response)
++                        if stop_reason:
++                            break
+                         gateway_readings = extract_readings_from_response(response)
+                         if not gateway_readings:
+                             _backoff_chunk(backoff_key, chunk_end)
+                         all_readings.extend(gateway_readings)
+                     except Exception as chunk_error:
++                        stop_reason = _gateway_stop_reason(error=chunk_error)
++                        if stop_reason:
++                            break
+                         _backoff_chunk(backoff_key, chunk_end)
+                         logger.warning(
+                             f"[{usage_point_id}] Chunk {current_start} - {chunk_end} échoué: {chunk_error}"
+                         )
+                     current_start = chunk_end
++                if stop_reason:
++                    break
+ 
+             logger.info(
+                 f"[{usage_point_id}] Batch detail production: {len(local_data)} local + "
+@@ -996,9 +1053,15 @@ async def get_production_detail_batch(
+                         chunk_end.isoformat(),
+                         use_cache=False,
+                     )
++                    stop_reason = _gateway_stop_reason(response=response)
++                    if stop_reason:
++                        break
+                     gateway_readings = extract_readings_from_response(response)
+                     all_readings.extend(gateway_readings)
+                 except Exception as chunk_error:
++                    stop_reason = _gateway_stop_reason(error=chunk_error)
++                    if stop_reason:
++                        break
+                     logger.warning(
+                         f"[{usage_point_id}] Chunk {current_start} - {chunk_end} échoué: {chunk_error}"
+                     )
+@@ -1007,9 +1070,11 @@ async def get_production_detail_batch(
+         # Trier par date
+         all_readings.sort(key=lambda x: x.get("d", ""))
+ 
+-        return APIResponse(
+-            success=True,
+-            data=format_detail_response(usage_point_id, start, end, all_readings, from_cache=False, grandeur_metier="PROD"),
++        return _batch_response(
++            format_detail_response(usage_point_id, start, end, all_readings, from_cache=False, grandeur_metier="PROD"),
++            len(all_readings),
++            stop_reason,
++            usage_point_id,
+         )
+ 
+     except Exception as e:
+diff --git a/apps/api/tests/unit/test_batch_detail_arret_429.py b/apps/api/tests/unit/test_batch_detail_arret_429.py
+new file mode 100644
+index 0000000..c5ca111
+--- /dev/null
++++ b/apps/api/tests/unit/test_batch_detail_arret_429.py
+@@ -0,0 +1,125 @@
++"""Mode client, récupération manuelle de la courbe (bouton de l'interface) : arrêt sur 429 Enedis ou 5xx
++
++Issue amont #235 : sur un 429 d'Enedis relayé par la passerelle, les routes batch enchaînaient les
++semaines suivantes (refusées de la même façon), mettaient chaque semaine refusée en attente 12 h comme
++une semaine vide, et répondaient un succès sans rien signaler. Désormais la boucle s'arrête, la semaine
++refusée n'est pas mise en attente, et la réponse porte PARTIAL_DATA (avec les points obtenus) ou une
++erreur (sans aucun point).
++"""
++
++from datetime import date, timedelta
++from typing import Any
++from unittest.mock import AsyncMock, MagicMock
++
++import httpx
++import pytest
++
++from src.routers import enedis_client
++
++PRM = "99999999999994"
++TODAY = date.today()
++START = TODAY - timedelta(days=60)
++END = TODAY - timedelta(days=32)  # quatre semaines, toutes anciennes (mise en attente possible)
++POINT = {"success": True, "points": [{"d": "x", "v": 1}]}
++NO_DATA = {"success": False, "error": {"code": "NO_DATA", "message": "No data"}}
++THROTTLED = {
++    "success": False,
++    "error": {"code": "ENEDIS_ERROR", "message": "Failed to fetch: Client error '429 Too Many Requests'"},
++}
++ROUTES = [
++    (enedis_client.get_consumption_detail_batch, "get_consumption_detail"),
++    (enedis_client.get_production_detail_batch, "get_production_detail"),
++]
++
++
++def unavailable() -> httpx.HTTPStatusError:
++    request = httpx.Request("GET", "https://gateway.example/api")
++    return httpx.HTTPStatusError("503", request=request, response=httpx.Response(503, request=request))
++
++
++@pytest.fixture
++def adapter(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
++    service = MagicMock()
++    for name in ("get_consumption_detail", "get_production_detail"):
++        setattr(service, name, AsyncMock(return_value=([], [(START, END)])))
++    adapter = MagicMock()
++    monkeypatch.setattr(enedis_client, "LocalDataService", lambda db: service)
++    monkeypatch.setattr(enedis_client, "verify_pdl_ownership", AsyncMock(return_value=True))
++    monkeypatch.setattr(enedis_client, "get_activation_date", AsyncMock(return_value=None))
++    monkeypatch.setattr(enedis_client, "_detail_chunk_backoff", {})
++    monkeypatch.setattr(enedis_client, "get_med_adapter", lambda: adapter)
++    monkeypatch.setattr(
++        enedis_client, "extract_readings_from_response",
++        lambda response: list(response.get("points", [])) if isinstance(response, dict) else [],
++    )
++    monkeypatch.setattr(
++        enedis_client, "format_detail_response",
++        lambda prm, start, end, readings, **kwargs: {"count": len(readings)},
++    )
++    return adapter
++
++
++async def call(route: Any, use_cache: bool = True) -> Any:
++    return await route(
++        usage_point_id=PRM, start=START.isoformat(), end=END.isoformat(),
++        use_cache=use_cache, current_user=MagicMock(), db=MagicMock(),
++    )
++
++
++@pytest.mark.parametrize(("route", "method"), ROUTES)
++async def test_429_apres_une_semaine_reponse_partielle(adapter: MagicMock, route: Any, method: str) -> None:
++    setattr(adapter, method, AsyncMock(side_effect=[POINT, THROTTLED, POINT, POINT]))
++
++    response = await call(route)
++
++    assert getattr(adapter, method).await_count == 2
++    assert response.success is True
++    assert response.data == {"count": 1}
++    assert response.error.code == "PARTIAL_DATA"
++    assert "429" in response.error.message
++    assert enedis_client._detail_chunk_backoff == {}
++
++
++@pytest.mark.parametrize(("route", "method"), ROUTES)
++async def test_429_des_la_premiere_semaine_erreur(adapter: MagicMock, route: Any, method: str) -> None:
++    setattr(adapter, method, AsyncMock(return_value=THROTTLED))
++
++    response = await call(route)
++
++    assert getattr(adapter, method).await_count == 1
++    assert response.success is False
++    assert "429" in response.error.message
++
++
++@pytest.mark.parametrize(("route", "method"), ROUTES)
++async def test_passerelle_503_arrete_la_boucle(adapter: MagicMock, route: Any, method: str) -> None:
++    setattr(adapter, method, AsyncMock(side_effect=unavailable()))
++
++    response = await call(route)
++
++    assert getattr(adapter, method).await_count == 1
++    assert response.success is False
++    assert "503" in response.error.message
++    assert enedis_client._detail_chunk_backoff == {}
++
++
++@pytest.mark.parametrize(("route", "method"), ROUTES)
++async def test_429_sans_cache_arrete_aussi(adapter: MagicMock, route: Any, method: str) -> None:
++    setattr(adapter, method, AsyncMock(side_effect=[POINT, THROTTLED, POINT, POINT]))
++
++    response = await call(route, use_cache=False)
++
++    assert getattr(adapter, method).await_count == 2
++    assert response.error.code == "PARTIAL_DATA"
++
++
++@pytest.mark.parametrize(("route", "method"), ROUTES)
++async def test_semaines_sans_donnees_inchangees(adapter: MagicMock, route: Any, method: str) -> None:
++    setattr(adapter, method, AsyncMock(return_value=NO_DATA))
++
++    response = await call(route)
++
++    assert getattr(adapter, method).await_count == 4
++    assert response.success is True
++    assert response.error is None
++    assert len(enedis_client._detail_chunk_backoff) == 4
+diff --git a/apps/web/src/hooks/useUnifiedDataFetch.ts b/apps/web/src/hooks/useUnifiedDataFetch.ts
+index c53086a..fec7421 100644
+--- a/apps/web/src/hooks/useUnifiedDataFetch.ts
++++ b/apps/web/src/hooks/useUnifiedDataFetch.ts
+@@ -106,6 +106,8 @@ export function useUnifiedDataFetch({
+ 
+     // Prepare all fetch promises to run in parallel
+     const fetchPromises: Promise<void>[] = []
++    // Une récupération en erreur ou partielle : le message final ne parle pas de succès (issue amont #235)
++    let incomplete = false
+ 
+     // Determine what data to fetch based on page context
+     const shouldFetchConsumption = (pageContext === 'consumption' || pageContext === 'all') && selectedPDLDetails.has_consumption
+@@ -144,10 +146,12 @@ export function useUnifiedDataFetch({
+               updateConsumptionStatus({ daily: 'success' })
+               logger.log('Consumption daily data fetched successfully')
+             } else {
++              incomplete = true
+               updateConsumptionStatus({ daily: 'error' })
+             }
+           } catch (error: any) {
+             logger.log('Error fetching consumption daily:', error)
++            incomplete = true
+             updateConsumptionStatus({ daily: 'error' })
+             notify.error(`Erreur données quotidiennes de consommation: ${error?.response?.data?.error?.message || error.message}`)
+           }
+@@ -230,7 +234,13 @@ export function useUnifiedDataFetch({
+               })
+ 
+               notify.success(`Consommation détaillée: ${periodText}, ${uniqueReadings.length} points`, { duration: 4000 })
++              // Points reçus mais récupération arrêtée en route (429 Enedis, passerelle indisponible)
++              if (batchData.error?.code === 'PARTIAL_DATA') {
++                incomplete = true
++                notify.warning(batchData.error.message, { duration: 6000 })
++              }
+             } else if (batchData?.error) {
++              incomplete = true
+               updateConsumptionStatus({ detail: 'error' })
+               if (batchData.error.code === 'PARTIAL_DATA') {
+                 notify.warning(batchData.error.message, { duration: 4000 })
+@@ -240,6 +250,7 @@ export function useUnifiedDataFetch({
+             }
+           } catch (error: any) {
+             logger.log('Error fetching consumption detail batch:', error)
++            incomplete = true
+             updateConsumptionStatus({ detail: 'error' })
+             notify.error(`Erreur données détaillées de consommation: ${error?.response?.data?.error?.message || error.message}`)
+           }
+@@ -294,10 +305,12 @@ export function useUnifiedDataFetch({
+               updateProductionStatus({ daily: 'success' })
+               logger.log('Production daily data fetched successfully')
+             } else {
++              incomplete = true
+               updateProductionStatus({ daily: 'error' })
+             }
+           } catch (error: any) {
+             logger.log('Error fetching production daily:', error)
++            incomplete = true
+             updateProductionStatus({ daily: 'error' })
+             notify.error(`Erreur données quotidiennes de production: ${error?.response?.data?.error?.message || error.message}`)
+           }
+@@ -353,7 +366,13 @@ export function useUnifiedDataFetch({
+               })
+ 
+               notify.success(`Production détaillée: ${periodText}, ${uniqueReadings.length} points`, { duration: 4000 })
++              // Points reçus mais récupération arrêtée en route (429 Enedis, passerelle indisponible)
++              if (batchData.error?.code === 'PARTIAL_DATA') {
++                incomplete = true
++                notify.warning(batchData.error.message, { duration: 6000 })
++              }
+             } else if (batchData?.error) {
++              incomplete = true
+               updateProductionStatus({ detail: 'error' })
+               if (batchData.error.code === 'PARTIAL_DATA') {
+                 notify.warning(batchData.error.message, { duration: 4000 })
+@@ -363,6 +382,7 @@ export function useUnifiedDataFetch({
+             }
+           } catch (error: any) {
+             logger.log('Error fetching production detail batch:', error)
++            incomplete = true
+             updateProductionStatus({ detail: 'error' })
+             notify.error(`Erreur données détaillées de production: ${error?.response?.data?.error?.message || error.message}`)
+           }
+@@ -383,7 +403,11 @@ export function useUnifiedDataFetch({
+     // This gives time for the persistence mechanism to complete
+     setTimeout(() => {
+       notify.dismiss(persistToast)
+-      notify.success('✅ Données mises en cache avec succès !', { duration: 3000 })
++      if (incomplete) {
++        notify.warning('⚠️ Données mises en cache, mais incomplètes : réessayez plus tard', { duration: 5000 })
++      } else {
++        notify.success('✅ Données mises en cache avec succès !', { duration: 3000 })
++      }
+ 
+       // Broadcast cache update to other tabs
+       logger.log('[UnifiedFetch] Broadcasting CACHE_UPDATED to other tabs')
