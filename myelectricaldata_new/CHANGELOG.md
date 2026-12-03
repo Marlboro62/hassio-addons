@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.18.2
+
+- MyElectricalData 2.18.2 : historique partiel ou refusé par Enedis signalé (jours reçus gardés, cause et heure de reprise), plus de faux « mis en cache avec succès ». Correctifs de la bêta conservés.
+
+## 2.18.1
+
+- MyElectricalData 2.18.1 : heures creuses sur la courbe détaillée, graphe HC/HP mensuel sur la fenêtre glissante, prix Tempo de l'offre EDF en vigueur du catalogue. Correctifs de la bêta conservés.
+
+## 2.17.1
+
+- MyElectricalData 2.17.1 : coûts Tempo jour par jour dans la carte Linky et coût moyen mensuel calculé sur les jours couverts, désormais dans la version officielle. Correctifs de la bêta conservés.
+
+## 2.17.0
+
+- MyElectricalData 2.17.0 : quota Enedis horaire géré par la passerelle, arrêt au premier refus et reprise à l'heure annoncée. Correctifs de la bêta conservés, adaptés à cette version.
+
 ## 2.16.1.1
 
 - Sécurité : l'accès direct à l'interface (port 8100, ou 8101 sur la bêta) est désactivé par défaut, car il donnait sans mot de passe les réglages des exports, dont le jeton Home Assistant et le mot de passe MQTT. L'interface reste accessible par la barre latérale. Si vous avez déjà enregistré la section Réseau (par exemple pour Grafana), videz vous-même le port de l'interface : Home Assistant conserve l'ancien réglage. Voir la documentation, « Accès direct ».
