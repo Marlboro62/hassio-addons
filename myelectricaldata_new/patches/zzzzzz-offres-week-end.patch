@@ -1,0 +1,367 @@
+diff --git a/apps/web/src/pages/ConsumptionEuro/components/OfferPricingCard.tsx b/apps/web/src/pages/ConsumptionEuro/components/OfferPricingCard.tsx
+index 6eb244b..1c782df 100644
+--- a/apps/web/src/pages/ConsumptionEuro/components/OfferPricingCard.tsx
++++ b/apps/web/src/pages/ConsumptionEuro/components/OfferPricingCard.tsx
+@@ -293,6 +293,9 @@ export function OfferPricingCard({
+           {selectedOffer.hc_price && <PriceItem label="Heures Creuses" value={formatPricePerKwh(selectedOffer.hc_price)} />}
+           {selectedOffer.hp_price && <PriceItem label="Heures Pleines" value={formatPricePerKwh(selectedOffer.hp_price)} />}
+           {selectedOffer.base_price && <PriceItem label="Prix Base" value={formatPricePerKwh(selectedOffer.base_price)} />}
++          {selectedOffer.hc_price_weekend && <PriceItem label="Heures Creuses week-end" value={formatPricePerKwh(selectedOffer.hc_price_weekend)} />}
++          {selectedOffer.hp_price_weekend && <PriceItem label="Heures Pleines week-end" value={formatPricePerKwh(selectedOffer.hp_price_weekend)} />}
++          {selectedOffer.base_price_weekend && <PriceItem label="Prix Base week-end" value={formatPricePerKwh(selectedOffer.base_price_weekend)} />}
+           <PriceItem
+             label="Abonnement"
+             value={`${formatCurrency(typeof selectedOffer.subscription_price === 'string' ? parseFloat(selectedOffer.subscription_price) : selectedOffer.subscription_price)}/mois`}
+diff --git a/apps/web/src/pages/ConsumptionEuro/hooks/__tests__/useConsumptionEuroCalcs.weekend.test.tsx b/apps/web/src/pages/ConsumptionEuro/hooks/__tests__/useConsumptionEuroCalcs.weekend.test.tsx
+new file mode 100644
+index 0000000..c08fef6
+--- /dev/null
++++ b/apps/web/src/pages/ConsumptionEuro/hooks/__tests__/useConsumptionEuroCalcs.weekend.test.tsx
+@@ -0,0 +1,104 @@
++import type { ReactNode } from 'react'
++import { describe, it, expect } from 'vitest'
++import { renderHook } from '@testing-library/react'
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
++import type { EnergyOffer } from '@/api/energy'
++import type { APIResponse, EnedisMeasure, PDL } from '@/types/api'
++import { buildMeasure } from '@/utils/enedisMeasure'
++import { isSinglePriceOption, isWeekendOffpeakOption, isWeekendPriceOption } from '@/utils/offpeakHours'
++import { useConsumptionEuroCalcs } from '../useConsumptionEuroCalcs'
++
++// Add-on, issue #78 : EDF Zen Week-End Plus (type BASE_WEEKEND) comptait le prix de semaine
++// tous les jours, et ses heures creuses venaient des plages du compteur alors que l'offre n'en a pas.
++
++const PDL_ID = '12345678901234'
++const KWH = 10 // par relevé
++const WEEKDAY = 0.2
++const WEEKEND = 0.15
++
++// Semaine du lundi 2 au dimanche 8 novembre 2026 : un relevé à 3 h (en heures creuses) et un à 12 h par jour
++const DAYS = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08']
++const READINGS = DAYS.flatMap((day) => [
++  { date: `${day}T03:00:00`, value: KWH * 1000 },
++  { date: `${day}T12:00:00`, value: KWH * 1000 },
++])
++
++const PDL_DETAILS = { usage_point_id: PDL_ID, offpeak_hours: ['22:00-06:00'] } as unknown as PDL
++
++const offer = (fields: Partial<EnergyOffer>): EnergyOffer => ({
++  id: 'offre-test',
++  provider_id: 'test',
++  name: 'Offre test',
++  offer_type: 'BASE',
++  subscription_price: 0,
++  power_kva: 12,
++  is_active: true,
++  ...fields,
++})
++
++function yearCost(selectedOffer: EnergyOffer) {
++  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
++  const measure: EnedisMeasure = buildMeasure(READINGS, { grandeurMetier: 'CONS', unite: 'Wh' })
++  const response: APIResponse<EnedisMeasure> = { success: true, data: measure, timestamp: '2026-11-09T12:00:00Z' }
++  queryClient.setQueryData(['consumptionDetail', PDL_ID, 'lot-0'], response)
++  const wrapper = ({ children }: { children: ReactNode }) => (
++    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
++  )
++  const { result } = renderHook(
++    () => useConsumptionEuroCalcs({ selectedPDL: PDL_ID, selectedPDLDetails: PDL_DETAILS, selectedOffer, hcHpCalculationTrigger: 0 }),
++    { wrapper },
++  )
++  return result.current.yearlyCosts[0]
++}
++
++describe('options tarifaires week-end', () => {
++  it('reconnaît les offres à prix unique, à prix week-end et à week-end creux', () => {
++    expect(isSinglePriceOption('BASE')).toBe(true)
++    expect(isSinglePriceOption('base_weekend')).toBe(true)
++    expect(isSinglePriceOption('HC_WEEKEND')).toBe(false)
++    expect(isSinglePriceOption(null)).toBe(false)
++    expect(isWeekendPriceOption('BASE_WEEKEND')).toBe(true)
++    expect(isWeekendPriceOption('WEEKEND')).toBe(true)
++    expect(isWeekendPriceOption('HC_NUIT_WEEKEND')).toBe(false)
++    expect(isWeekendOffpeakOption('HC_NUIT_WEEKEND')).toBe(true)
++  })
++})
++
++describe('useConsumptionEuroCalcs : offres week-end (issue #78)', () => {
++  it('BASE_WEEKEND : prix réduit le samedi et le dimanche, aucune heure creuse', () => {
++    const year = yearCost(offer({ offer_type: 'BASE_WEEKEND', base_price: WEEKDAY, base_price_weekend: WEEKEND }))
++
++    expect(year.totalKwh).toBeCloseTo(14 * KWH, 6)
++    expect(year.hcKwh).toBe(0)
++    expect(year.consumptionCost).toBeCloseTo(10 * KWH * WEEKDAY + 4 * KWH * WEEKEND, 6)
++  })
++
++  it('BASE_WEEKEND sans prix week-end : prix de semaine tous les jours', () => {
++    const year = yearCost(offer({ offer_type: 'BASE_WEEKEND', base_price: WEEKDAY }))
++
++    expect(year.consumptionCost).toBeCloseTo(14 * KWH * WEEKDAY, 6)
++  })
++
++  it('HC_WEEKEND : prix HC et HP du week-end le samedi et le dimanche', () => {
++    const year = yearCost(offer({
++      offer_type: 'HC_WEEKEND', hc_price: 0.18, hp_price: 0.24, hc_price_weekend: 0.12, hp_price_weekend: 0.16,
++    }))
++
++    expect(year.hcKwh).toBeCloseTo(7 * KWH, 6)
++    expect(year.consumptionCost).toBeCloseTo(5 * KWH * (0.18 + 0.24) + 2 * KWH * (0.12 + 0.16), 6)
++  })
++
++  it('HC_NUIT_WEEKEND : samedi et dimanche entièrement en heures creuses', () => {
++    const year = yearCost(offer({ offer_type: 'HC_NUIT_WEEKEND', hc_price: 0.18, hp_price: 0.24 }))
++
++    expect(year.hcKwh).toBeCloseTo(5 * KWH + 4 * KWH, 6)
++    expect(year.hpKwh).toBeCloseTo(5 * KWH, 6)
++    expect(year.consumptionCost).toBeCloseTo(9 * KWH * 0.18 + 5 * KWH * 0.24, 6)
++  })
++
++  it('BASE inchangé : prix unique tous les jours', () => {
++    const year = yearCost(offer({ offer_type: 'BASE', base_price: WEEKDAY }))
++
++    expect(year.consumptionCost).toBeCloseTo(14 * KWH * WEEKDAY, 6)
++  })
++})
+diff --git a/apps/web/src/pages/ConsumptionEuro/hooks/useConsumptionEuroCalcs.ts b/apps/web/src/pages/ConsumptionEuro/hooks/useConsumptionEuroCalcs.ts
+index 40a2b69..ee9dbd3 100644
+--- a/apps/web/src/pages/ConsumptionEuro/hooks/useConsumptionEuroCalcs.ts
++++ b/apps/web/src/pages/ConsumptionEuro/hooks/useConsumptionEuroCalcs.ts
+@@ -1,6 +1,6 @@
+ import { useMemo } from 'react'
+ import { useQuery, useQueryClient } from '@tanstack/react-query'
+-import { offpeakRangesResolver, offpeakFraction } from '@/utils/offpeakHours'
++import { isSinglePriceOption, isWeekendDay, isWeekendOffpeakOption, isWeekendPriceOption, offpeakRangesResolver, offpeakFraction } from '@/utils/offpeakHours'
+ import { tempoApi, type TempoDay } from '@/api/tempo'
+ import type { EnergyOffer } from '@/api/energy'
+ import type { YearlyCost, MonthlyCost, SelectedOfferWithProvider } from '../types/euro.types'
+@@ -98,6 +98,19 @@ const getOfferPrices = (offer: EnergyOffer | null): { hcPrice: number; hpPrice:
+   }
+ }
+ 
++// Prix du samedi et du dimanche des offres Week-end (repli : prix de semaine s'il n'est pas renseigné),
++// comme l'export Home Assistant. BASE_WEEKEND : prix unique, base_price_weekend toute la journée.
++const getWeekendPrices = (offer: EnergyOffer, weekday: { hcPrice: number; hpPrice: number }): { hcPrice: number; hpPrice: number } => {
++  if ((offer.offer_type || '').trim().toUpperCase() === 'BASE_WEEKEND') {
++    const base = parsePrice(offer.base_price_weekend) || weekday.hpPrice
++    return { hcPrice: base, hpPrice: base }
++  }
++  return {
++    hcPrice: parsePrice(offer.hc_price_weekend) || weekday.hcPrice,
++    hpPrice: parsePrice(offer.hp_price_weekend) || weekday.hpPrice,
++  }
++}
++
+ export function useConsumptionEuroCalcs({
+   selectedPDL,
+   selectedPDLDetails,
+@@ -146,6 +159,13 @@ export function useConsumptionEuroCalcs({
+     // Tempo : heures creuses fixes, les plages saisonnières ne s'appliquent pas
+     const offpeakRangesAt = offpeakRangesResolver(selectedPDLDetails?.offpeak_hours, { ignoreSeasons: isTempo })
+     const defaultPrices = getOfferPrices(selectedOffer)
++    // Offres Week-end : prix propre au samedi et au dimanche (add-on, issue #78)
++    const weekendPricing = isWeekendPriceOption(selectedOffer.offer_type)
++    const weekendPrices = weekendPricing ? getWeekendPrices(selectedOffer, defaultPrices) : null
++    // Nuit & Week-end : samedi et dimanche entièrement en heures creuses
++    const weekendOffpeak = isWeekendOffpeakOption(selectedOffer.offer_type)
++    // Offre à prix unique (BASE, BASE_WEEKEND) : pas d'heures creuses, les plages du compteur ne comptent pas
++    const singlePrice = isSinglePriceOption(selectedOffer.offer_type)
+     const subscriptionMonthly = parsePrice(selectedOffer.subscription_price)
+ 
+     const queryCache = queryClient.getQueryCache()
+@@ -188,7 +208,11 @@ export function useConsumptionEuroCalcs({
+ 
+         const hour = apiDateTime.getHours()
+         const minute = apiDateTime.getMinutes()
+-        const hcShare = offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
++        const hcShare = singlePrice
++          ? 0
++          : weekendOffpeak && isWeekendDay(apiDateTime)
++            ? 1
++            : offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
+ 
+         allReadings.push({
+           date: apiDateTime,
+@@ -281,6 +305,11 @@ export function useConsumptionEuroCalcs({
+         let hcPrice = defaultPrices.hcPrice
+         let hpPrice = defaultPrices.hpPrice
+ 
++        if (weekendPrices && isWeekendDay(reading.date)) {
++          hcPrice = weekendPrices.hcPrice
++          hpPrice = weekendPrices.hpPrice
++        }
++
+         if (isTempo) {
+           const tempoColor = tempoColorMap.get(reading.dateKey)
+           if (tempoColor) {
+@@ -318,8 +347,9 @@ export function useConsumptionEuroCalcs({
+ 
+         // For tempo, costs are already calculated per-reading
+         // For other types, calculate here
+-        const hcCost = isTempo ? data.hcCost : data.hcKwh * defaultPrices.hcPrice
+-        const hpCost = isTempo ? data.hpCost : data.hpKwh * defaultPrices.hpPrice
++        // Prix variables selon le jour (Tempo, Week-end) : coûts déjà calculés relevé par relevé
++        const hcCost = isTempo || weekendPricing ? data.hcCost : data.hcKwh * defaultPrices.hcPrice
++        const hpCost = isTempo || weekendPricing ? data.hpCost : data.hpKwh * defaultPrices.hpPrice
+         const consumptionCost = hcCost + hpCost
+ 
+         // Subscription cost for the month (prorated for partial months)
+diff --git a/apps/web/src/pages/ConsumptionKwh/components/HcHpDistribution.tsx b/apps/web/src/pages/ConsumptionKwh/components/HcHpDistribution.tsx
+index 2b0ff05..16eee81 100644
+--- a/apps/web/src/pages/ConsumptionKwh/components/HcHpDistribution.tsx
++++ b/apps/web/src/pages/ConsumptionKwh/components/HcHpDistribution.tsx
+@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, Tooltip } from 'recharts'
+ import { Download, Info, Moon, Sun, Calendar } from 'lucide-react'
+ import { toast } from '@/stores/notificationStore'
+ import { ModernButton } from './ModernButton'
++import { isSinglePriceOption } from '@/utils/offpeakHours'
+ 
+ interface HcHpData {
+   year: string
+@@ -35,9 +36,9 @@ export function HcHpDistribution({ hcHpByYear, selectedPDLDetails }: HcHpDistrib
+   // Don't show HC/HP distribution if:
+   // - No data available
+   // - No offpeak hours configured
+-  // - User has BASE pricing (no HC/HP distinction)
++  // - Single-price offer (BASE, BASE_WEEKEND): no HC/HP distinction
+   const pricingOption = selectedPDLDetails?.pricing_option
+-  const isBasePricing = pricingOption === 'BASE'
++  const isBasePricing = isSinglePriceOption(pricingOption)
+ 
+   if (hcHpByYear.length === 0 || !selectedPDLDetails?.offpeak_hours || isBasePricing) {
+     return null
+diff --git a/apps/web/src/pages/ConsumptionKwh/components/MonthlyHcHp.tsx b/apps/web/src/pages/ConsumptionKwh/components/MonthlyHcHp.tsx
+index beae919..674cd2c 100644
+--- a/apps/web/src/pages/ConsumptionKwh/components/MonthlyHcHp.tsx
++++ b/apps/web/src/pages/ConsumptionKwh/components/MonthlyHcHp.tsx
+@@ -3,6 +3,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
+ import { Download, ZoomOut, Calendar } from 'lucide-react'
+ import { toast } from '@/stores/notificationStore'
+ import { ModernButton } from './ModernButton'
++import { isSinglePriceOption } from '@/utils/offpeakHours'
+ 
+ interface MonthlyData {
+   month: string
+@@ -61,9 +62,9 @@ export function MonthlyHcHp({ monthlyHcHpByYear, selectedPDLDetails, isDarkMode
+   // Don't show Monthly HC/HP if:
+   // - No data available
+   // - No offpeak hours configured
+-  // - User has BASE pricing (no HC/HP distinction)
++  // - Single-price offer (BASE, BASE_WEEKEND): no HC/HP distinction
+   const pricingOption = selectedPDLDetails?.pricing_option
+-  const isBasePricing = pricingOption === 'BASE'
++  const isBasePricing = isSinglePriceOption(pricingOption)
+ 
+   if (monthlyHcHpByYear.length === 0 || !selectedPDLDetails?.offpeak_hours || isBasePricing) {
+     return null
+diff --git a/apps/web/src/pages/ConsumptionKwh/hooks/useConsumptionCalcs.ts b/apps/web/src/pages/ConsumptionKwh/hooks/useConsumptionCalcs.ts
+index 635404e..66ccbb2 100644
+--- a/apps/web/src/pages/ConsumptionKwh/hooks/useConsumptionCalcs.ts
++++ b/apps/web/src/pages/ConsumptionKwh/hooks/useConsumptionCalcs.ts
+@@ -1,6 +1,6 @@
+ import { useMemo, useEffect, useState } from 'react'
+ import { useQueryClient } from '@tanstack/react-query'
+-import { isTempoOption, offpeakRangesResolver, offpeakFraction } from '@/utils/offpeakHours'
++import { isTempoOption, isWeekendDay, isWeekendOffpeakOption, offpeakRangesResolver, offpeakFraction } from '@/utils/offpeakHours'
+ import { useDatePreferencesStore } from '@/stores/datePreferencesStore'
+ import { getIntervalLength, getReadings, getUnit, hasReadings, readingEnergyWh, readingHours } from '@/utils/enedisMeasure'
+ import type { MeasureReading } from '@/types/api'
+@@ -561,6 +561,8 @@ export function useConsumptionCalcs({
+     const offpeakRangesAt = offpeakRangesResolver(selectedPDLDetails?.offpeak_hours, {
+       ignoreSeasons: isTempoOption(selectedPDLDetails?.pricing_option),
+     })
++    // Nuit & Week-end : samedi et dimanche entièrement en heures creuses
++    const weekendOffpeak = isWeekendOffpeakOption(selectedPDLDetails?.pricing_option)
+     const queryCache = queryClient.getQueryCache()
+     const allDetailQueries = queryCache.findAll({
+       queryKey: ['consumptionDetail', selectedPDL],
+@@ -593,7 +595,9 @@ export function useConsumptionCalcs({
+         const hour = apiDateTime.getHours()
+         const minute = apiDateTime.getMinutes()
+         // Part HC au prorata des minutes du créneau (plage HC qui commence ou finit dans le créneau)
+-        const hcShare = offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
++        const hcShare = weekendOffpeak && isWeekendDay(apiDateTime)
++          ? 1
++          : offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
+ 
+         allReadings.push({
+           date: apiDateTime,
+@@ -655,6 +659,8 @@ export function useConsumptionCalcs({
+     const offpeakRangesAt = offpeakRangesResolver(selectedPDLDetails.offpeak_hours, {
+       ignoreSeasons: isTempoOption(selectedPDLDetails.pricing_option),
+     })
++    // Nuit & Week-end : samedi et dimanche entièrement en heures creuses
++    const weekendOffpeak = isWeekendOffpeakOption(selectedPDLDetails.pricing_option)
+     const queryCache = queryClient.getQueryCache()
+     const allDetailQueries = queryCache.findAll({
+       queryKey: ['consumptionDetail', selectedPDL],
+@@ -686,7 +692,9 @@ export function useConsumptionCalcs({
+         const hour = apiDateTime.getHours()
+         const minute = apiDateTime.getMinutes()
+         // Part HC au prorata des minutes du créneau (plage HC qui commence ou finit dans le créneau)
+-        const hcShare = offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
++        const hcShare = weekendOffpeak && isWeekendDay(apiDateTime)
++          ? 1
++          : offpeakFraction(hour, minute, readingHours(reading, intervalLength) * 60, offpeakRangesAt(apiDateTime))
+ 
+         allReadings.push({ date: apiDateTime, energyKwh, hcShare })
+       })
+diff --git a/apps/web/src/pages/ConsumptionKwh/index.tsx b/apps/web/src/pages/ConsumptionKwh/index.tsx
+index b5f302d..7d124f6 100644
+--- a/apps/web/src/pages/ConsumptionKwh/index.tsx
++++ b/apps/web/src/pages/ConsumptionKwh/index.tsx
+@@ -4,6 +4,7 @@ import { usePdlStore } from '@/stores/pdlStore'
+ import { useDataFetchStore } from '@/stores/dataFetchStore'
+ import { logger } from '@/utils/logger'
+ import { getIntervalLengths, getReadings } from '@/utils/enedisMeasure'
++import { isSinglePriceOption } from '@/utils/offpeakHours'
+ import { LoadingOverlay } from '@/components/LoadingOverlay'
+ import { LoadingPlaceholder } from '@/components/LoadingPlaceholder'
+ import { AnimatedSection } from '@/components/AnimatedSection'
+@@ -730,7 +731,7 @@ export default function ConsumptionKwh() {
+                 detailDateRange={detailDateRange}
+                 onWeekOffsetChange={setDetailWeekOffset}
+                 detailWeekOffset={detailWeekOffset}
+-                offpeakHours={selectedPDLDetails?.pricing_option === 'BASE' ? undefined : selectedPDLDetails?.offpeak_hours}
++                offpeakHours={isSinglePriceOption(selectedPDLDetails?.pricing_option) ? undefined : selectedPDLDetails?.offpeak_hours}
+               />
+ 
+               {/* Monthly HC/HP */}
+diff --git a/apps/web/src/utils/offpeakHours.ts b/apps/web/src/utils/offpeakHours.ts
+index f75c5d0..f4302d6 100644
+--- a/apps/web/src/utils/offpeakHours.ts
++++ b/apps/web/src/utils/offpeakHours.ts
+@@ -62,6 +62,34 @@ export function isTempoOption(option?: string | null): boolean {
+   return (option || '').toUpperCase().includes('TEMPO')
+ }
+ 
++const normalizeOption = (option?: string | null): string => (option || '').trim().toUpperCase()
++
++/**
++ * Offre à prix unique, sans heures pleines ni creuses : BASE, et BASE_WEEKEND (EDF Zen Week-End
++ * option Base : un prix en semaine, un prix réduit le week-end). Les plages HC du compteur ne s'y
++ * appliquent pas (add-on, issue #78).
++ */
++export function isSinglePriceOption(option?: string | null): boolean {
++  const value = normalizeOption(option)
++  return value === 'BASE' || value === 'BASE_WEEKEND'
++}
++
++/** Offre dont le samedi et le dimanche sont entièrement en heures creuses (Nuit & Week-end) */
++export function isWeekendOffpeakOption(option?: string | null): boolean {
++  return normalizeOption(option) === 'HC_NUIT_WEEKEND'
++}
++
++/** Offre à prix week-end distinct le samedi et le dimanche (même liste que l'export Home Assistant) */
++export function isWeekendPriceOption(option?: string | null): boolean {
++  return ['HC_WEEKEND', 'WEEKEND', 'BASE_WEEKEND'].includes(normalizeOption(option))
++}
++
++/** Samedi ou dimanche, en heure locale */
++export function isWeekendDay(date: Date): boolean {
++  const day = date.getDay()
++  return day === 0 || day === 6
++}
++
+ /**
+  * Plages HC à appliquer selon la date du relevé : plages de la saison à partir de la date de
+  * début, sinon (avant cette date, ou saison non saisie) les plages habituelles.
