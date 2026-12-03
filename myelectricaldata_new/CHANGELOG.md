@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.2
+
+- MyElectricalData 2.18.2 : historique partiel ou refusé par Enedis signalé (jours reçus gardés, cause et heure de reprise), plus de faux « mis en cache avec succès ». Correctifs de la bêta conservés.
+
 ## 2.18.1
 
 - MyElectricalData 2.18.1 : heures creuses sur la courbe détaillée, graphe HC/HP mensuel sur la fenêtre glissante, prix Tempo de l'offre EDF en vigueur du catalogue. Correctifs de la bêta conservés.
