@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.2.1
+
+- Offres week-end : le coût en euros applique le prix du samedi et du dimanche (Week-end Base, HC Week-end), plus de répartition HC/HP pour les offres à prix unique (Base, Week-end Base), samedi et dimanche entièrement en heures creuses pour Nuit & Week-end (issue #78).
+
 ## 2.18.2
 
 - MyElectricalData 2.18.2 : historique partiel ou refusé par Enedis signalé (jours reçus gardés, cause et heure de reprise), plus de faux « mis en cache avec succès ». Correctifs de la bêta conservés.
