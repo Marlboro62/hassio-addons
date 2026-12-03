@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.1
+
+- MyElectricalData 2.18.1 : heures creuses sur la courbe détaillée, graphe HC/HP mensuel sur la fenêtre glissante, prix Tempo de l'offre EDF en vigueur du catalogue. Correctifs de la bêta conservés.
+
 ## 2.17.1
 
 - MyElectricalData 2.17.1 : coûts Tempo jour par jour dans la carte Linky et coût moyen mensuel calculé sur les jours couverts, désormais dans la version officielle. Correctifs de la bêta conservés.
