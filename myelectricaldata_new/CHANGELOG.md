@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.20.0
+
+- MyElectricalData 2.20.0 (2.18.3, 2.19.0, 2.20.0) : menu latéral revu (sous-menu Consommation au clic, entrée Aide unique, thème dans Mon compte et Préférences), catalogue des offres, opentelemetry-api épinglé sous 1.46. Correctifs de la bêta conservés, offres week-end comprises.
+
 ## 2.18.2.1
 
 - Offres week-end : le coût en euros applique le prix du samedi et du dimanche (Week-end Base, HC Week-end), plus de répartition HC/HP pour les offres à prix unique (Base, Week-end Base), samedi et dimanche entièrement en heures creuses pour Nuit & Week-end (issue #78).
