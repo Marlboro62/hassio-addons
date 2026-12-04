@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.22.0
+
+- MyElectricalData 2.22.0 (2.20.1, 2.21.0, 2.22.0) : carte Linky, mois et semaine comparés à période équivalente (issue amont #244) ; côté passerelle, spec OpenAPI filtrée, prévision de production en cache, mesure de latence. Correctifs de la bêta conservés.
+
 ## 2.20.0
 
 - MyElectricalData 2.20.0 (2.18.3, 2.19.0, 2.20.0) : menu latéral revu (sous-menu Consommation au clic, entrée Aide unique, thème dans Mon compte et Préférences), catalogue des offres, opentelemetry-api épinglé sous 1.46. Correctifs de la bêta conservés, offres week-end comprises.
