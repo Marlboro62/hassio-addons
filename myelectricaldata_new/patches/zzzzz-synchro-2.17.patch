@@ -728,6 +728,21 @@ index 0000000..13a3a76
 +    assert status.error_message.startswith(NO_DATA_MARKER)
 +    assert _no_service_before(status, datetime.now(UTC)) == curve_start
 +    assert status.last_error_at == stopped_at  # nouvel essai toujours 7 jours après l'arrêt
+diff --git a/apps/api/tests/unit/test_sync_courbe_sans_service.py b/apps/api/tests/unit/test_sync_courbe_sans_service.py
+index bf33ab2..21e78cd 100644
+--- a/apps/api/tests/unit/test_sync_courbe_sans_service.py
++++ b/apps/api/tests/unit/test_sync_courbe_sans_service.py
+@@ -32,6 +32,10 @@ def make_service(sync_status: SyncStatus) -> SyncService:
+     service.db = MagicMock()
+     service.db.commit = AsyncMock()
+     service.db.rollback = AsyncMock()
++    _empty = MagicMock()
++    _empty.scalar.return_value = None
++    _empty.scalar_one_or_none.return_value = None
++    service.db.execute = AsyncMock(return_value=_empty)
+     service.adapter = MagicMock()
+     service._get_or_create_sync_status = AsyncMock(return_value=sync_status)
+     service._sync_start = AsyncMock(side_effect=lambda _pdl, _type, start, _end: start)
 diff --git a/apps/api/tests/unit/test_sync_erreur_passerelle.py b/apps/api/tests/unit/test_sync_erreur_passerelle.py
 new file mode 100644
 index 0000000..fc1d4b3
