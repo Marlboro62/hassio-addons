@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.22.2
+
+- Basé sur MyElectricalData 2.22.2 : [notes de version amont](https://github.com/MyElectricalData/myelectricaldata_new/releases/tag/2.22.2).
+
 ## 2.22.0
 
 - MyElectricalData 2.22.0 (2.20.1, 2.21.0, 2.22.0) : carte Linky, mois et semaine comparés à période équivalente (issue amont #244) ; côté passerelle, spec OpenAPI filtrée, prévision de production en cache, mesure de latence. Correctifs de la bêta conservés.
