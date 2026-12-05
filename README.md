@@ -1,3 +1,39 @@
+# 📢 Arrêt du développement de MyElectricalData new (add-on, script LXC, cartes, Grafana)
+
+Bonjour à tous,
+
+Je mets fin au développement public de cet écosystème à partir du **07/12/2026**. Les dépôts seront archivés à cette date : ils resteront lisibles et installables, mais ne recevront plus de mises à jour ni de support.
+
+## Pourquoi
+
+Ce projet me prend beaucoup de temps, et je préfère arrêter proprement plutôt que de laisser les choses se dégrader.
+
+Il y a aussi une raison de fond : **maintenir deux add-ons pour le même client MyElectricalData V2 n'a pas de sens pour les utilisateurs.** 
+
+Les retours, les correctifs et le support se dispersent entre deux dépôts, personne ne sait lequel installer, et le travail est fait en double. 
+
+## Ce que ça change pour vous
+
+- L'add-on installé continue de fonctionner tant que MyElectricalData et la passerelle ne changent pas d'API. Je ne pourrai pas corriger les problèmes qui apparaîtront ensuite.
+- Les cartes Lovelace (Linky, Appareils, Solaire, Onduleur UPS), le dashboard Grafana et le script LXC Proxmox restent en ligne en l'état, sans support.
+
+## Quelles alternatives
+
+- **Add-on Home Assistant** : l'add-on d'alexbelgium propose maintenant le client MyElectricalData V2 → [enedisgateway2mqtt](https://github.com/alexbelgium/hassio-addons/tree/master/enedisgateway2mqtt)
+- **Client V2 en direct** : [documentation du client local](https://myelectricaldata.github.io/myelectricaldata_new/local-client/)
+- **Bugs de MyElectricalData lui-même** : [GitHub de MyElectricalData](https://github.com/MyElectricalData/myelectricaldata_new)
+
+## Calendrier
+
+| Date | Ce qui se passe |
+|---|---|
+| Jusqu'au **12/12/2026** | Uniquement des mises à jour de sécurité ou bloquantes, sans nouvelle fonction |
+| À partir du **13/12/2026** | Archivage des dépôts |
+
+Merci à tous ceux qui ont testé, signalé des bugs et partagé leurs retours, et merci à m4dm4rtig4n pour MyElectricalData et pour la confiance accordée.
+
+
+
 <p>
   ☕ <strong>Si ces add-ons vous sont utiles, vous pouvez soutenir le projet :</strong>
 </p>
